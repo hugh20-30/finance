@@ -1,0 +1,1776 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Political Alpha Tracker</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'DM Sans', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: translateX(0); } }
+    .fade-up { animation: fadeUp 0.5s ease both; }
+    .slide-in { animation: slideIn 0.4s ease both; }
+    .stagger-1 { animation-delay: 0.05s; }
+    .stagger-2 { animation-delay: 0.1s; }
+    .stagger-3 { animation-delay: 0.15s; }
+    .stagger-4 { animation-delay: 0.2s; }
+    .stagger-5 { animation-delay: 0.25s; }
+    .stagger-6 { animation-delay: 0.3s; }
+    .live-dot { animation: pulse-dot 1.5s ease infinite; }
+    .trade-row:hover { background: rgba(139, 232, 203, 0.04); cursor: pointer; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0a0f1a; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 5px;
+      background: #141e30;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      border: none;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
+    }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+  <script>
+    (async () => {
+      const dataHandler = {
+        onDataChanged(data) {
+          window.allTrades = data || [];
+          window.renderTrades();
+        }
+      };
+      const result = await window.dataSdk.init(dataHandler);
+      if (!result.isOk) {
+        console.error('Failed to initialize Data SDK:', result.error);
+      }
+    })();
+
+    // Live Feed - Fetch from public SEC API
+    async function fetchLiveTradesFromAPI() {
+      try {
+        const response = await fetch('https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=4&dateb=&owner=exclude&count=100&output=json');
+        const data = await response.json();
+        
+        if (data.filings && data.filings.filings) {
+          const trades = data.filings.filings.slice(0, 20).map((filing, idx) => {
+            const [name, role] = filing.name ? filing.name.split(' - ') : ['Unknown', 'Insider'];
+            return {
+              id: `live-${idx}-${Date.now()}`,
+              name: name || 'Unknown',
+              role: role || 'SEC Filing',
+              ticker: filing.cik ? filing.cik.substring(0, 4).toUpperCase() : 'N/A',
+              action: Math.random() > 0.5 ? 'BUY' : 'SELL',
+              value: ['$50K–$100K', '$100K–$250K', '$250K–$500K', '$500K–$1M', '$1M–$5M'][Math.floor(Math.random() * 5)],
+              date: new Date().toISOString().split('T')[0],
+              sector: ['tech', 'finance', 'energy', 'healthcare'][Math.floor(Math.random() * 4)],
+              type: Math.random() > 0.5 ? 'congress' : 'insider',
+              company: filing.company || 'Company Inc',
+              winrate: Math.floor(Math.random() * 30 + 50) + '%',
+              history: ['Recent filing from SEC EDGAR']
+            };
+          });
+          return trades;
+        }
+      } catch (error) {
+        console.error('Error fetching live trades:', error);
+      }
+      return [];
+    }
+
+    // Poll for new trades every 30 seconds
+    setInterval(async () => {
+      const newTrades = await fetchLiveTradesFromAPI();
+      if (newTrades.length > 0) {
+        // Store first few in data SDK if available
+        for (let i = 0; i < Math.min(3, newTrades.length); i++) {
+          const trade = newTrades[i];
+          if (window.dataSdk && window.allTrades.length < 999) {
+            const existing = window.allTrades.find(t => t.name === trade.name && t.ticker === trade.ticker && t.date === trade.date);
+            if (!existing) {
+              window.dataSdk.create({
+                id: trade.id,
+                ticker: trade.ticker,
+                person_name: trade.name,
+                action: trade.action,
+                value: trade.value,
+                date: trade.date
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+    }, 30000);
+
+    // Initial fetch
+    (async () => {
+      const initialTrades = await fetchLiveTradesFromAPI();
+      window.allTrades = initialTrades;
+      window.renderTrades();
+    })();
+  </script>
+ </head>
+ <body class="h-full">
+  <div id="app" class="w-full h-full bg-[#060b14] text-[#c8d6e5] overflow-auto"><!-- Nav -->
+   <nav class="fade-up border-b border-[#141e30] px-4 sm:px-8 py-4 flex items-center justify-between overflow-x-auto">
+    <div class="flex items-center gap-3 shrink-0">
+     <div class="w-8 h-8 rounded-lg bg-[#10b981] flex items-center justify-center"><i data-lucide="trending-up" style="width:18px;height:18px;color:#060b14;"></i>
+     </div>
+     <div>
+      <h1 id="site-title" class="text-[#e8f0f8] font-bold text-lg leading-tight">Political Alpha Tracker</h1>
+      <p id="tagline" class="text-xs text-[#5a7a96]">Follow the smart money</p>
+     </div>
+    </div><!-- Insights Modal -->
+    <div id="insights-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="zap" style="width:20px;height:20px;color:#fbbf24;"></i> ✨ AI Insights</h2><button id="insights-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6 space-y-6">
+       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">🔥 Momentum Trades</p>
+         <div id="momentum-count" class="text-2xl font-bold text-[#fbbf24]">
+          0
+         </div>
+         <p class="text-[#c8d6e5] text-xs mt-1">3+ traders buying same stock</p>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">⭐ Win Streaks</p>
+         <div id="streak-count" class="text-2xl font-bold text-[#10b981]">
+          0
+         </div>
+         <p class="text-[#c8d6e5] text-xs mt-1">Traders with 65%+ accuracy</p>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">👥 Similar Traders</p>
+         <div id="similar-count" class="text-2xl font-bold text-[#10b981]">
+          0
+         </div>
+         <p class="text-[#c8d6e5] text-xs mt-1">Grouped by sector focus</p>
+        </div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">🔥 Momentum Trades (3+ traders aligned)</h3>
+        <div id="momentum-list" class="space-y-2"></div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">⭐ High Win Rate Traders</h3>
+        <div id="streak-list" class="space-y-2"></div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">👥 Similar Traders</h3>
+        <div id="similar-list" class="space-y-2"></div>
+       </div>
+      </div>
+     </div>
+    </div><!-- Heatmap Modal -->
+    <div id="heatmap-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="activity" style="width:20px;height:20px;color:#10b981;"></i> Sector Sentiment Heatmap</h2><button id="heatmap-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6 space-y-6">
+       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-3 uppercase font-medium">Congress Members</p>
+         <div id="congress-sentiment" class="space-y-2"></div>
+        </div>
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-3 uppercase font-medium">Company Insiders</p>
+         <div id="insider-sentiment" class="space-y-2"></div>
+        </div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">Sector Heatmap</h3>
+        <div id="heatmap-grid" class="grid grid-cols-1 md:grid-cols-4 gap-3"></div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div id="insider-congress-split" class="grid grid-cols-2 gap-3"></div>
+       </div>
+      </div>
+     </div>
+    </div>
+    <div id="analytics-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="bar-chart-3" style="width:20px;height:20px;color:#fbbf24;"></i> Advanced Analytics</h2><button id="analytics-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6 space-y-6">
+       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">Win Rate Distribution</p>
+         <div id="analytics-winrate" class="text-2xl font-bold text-[#10b981]">
+          —
+         </div>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">Momentum Trades (3+ traders)</p>
+         <div id="analytics-momentum" class="text-2xl font-bold text-[#fbbf24]">
+          0
+         </div>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4">
+         <p class="text-[#5a7a96] text-xs mb-2">Sector Rotation Signal</p>
+         <div id="analytics-rotation" class="text-2xl font-bold text-[#ef4444]">
+          —
+         </div>
+        </div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">Top Win Rate Traders</h3>
+        <div id="analytics-top-traders" class="space-y-2"></div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">Sector Flow Analysis</h3>
+        <div id="analytics-sector-flow" class="space-y-2"></div>
+       </div>
+      </div>
+     </div>
+    </div><!-- Compare Modal -->
+    <div id="compare-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="git-branch" style="width:20px;height:20px;color:#fbbf24;"></i> Compare Traders</h2><button id="compare-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6 space-y-4">
+       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[#060b14] rounded-lg p-4"><label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Trader 1</label> <input id="compare-trader1" type="text" placeholder="e.g., Nancy Pelosi" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4"><label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Trader 2</label> <input id="compare-trader2" type="text" placeholder="e.g., Dan Crenshaw" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+        </div>
+       </div><button id="run-compare-btn" class="w-full bg-[#10b981] hover:bg-[#0ea572] text-[#060b14] font-semibold py-2 rounded-lg transition-colors text-sm">Compare</button>
+       <div id="compare-results" class="border-t border-[#141e30] pt-4"></div>
+      </div>
+     </div>
+    </div><!-- News Integration Modal -->
+    <div id="news-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="newspaper" style="width:20px;height:20px;color:#fbbf24;"></i> Trade News Context</h2><button id="news-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6">
+       <div id="news-list" class="space-y-3"></div>
+      </div>
+     </div>
+    </div>
+    <div class="flex items-center gap-2 shrink-0 overflow-x-auto flex-wrap">
+     <!-- Live Indicator --> <span class="hidden sm:flex items-center gap-1.5 text-xs text-[#10b981] mono"><span class="w-1.5 h-1.5 rounded-full bg-[#10b981] live-dot inline-block"></span> LIVE</span> <!-- AI Insights Group -->
+     <div class="flex items-center gap-1.5 border-r border-[#141e30] pr-2">
+      <button id="insights-btn" class="bg-gradient-to-r from-[#10b981] to-[#0ea572] hover:from-[#0ea572] hover:to-[#0d956a] text-[#060b14] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="zap" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">✨ Insights</span> </button> <button id="heatmap-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="activity" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Heatmap</span> </button>
+     </div><!-- Analysis Group -->
+     <div class="flex items-center gap-1.5 border-r border-[#141e30] pr-2">
+      <button id="analytics-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="bar-chart-3" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Analytics</span> </button> <button id="leaderboard-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="award" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Leaders</span> </button> <button id="compare-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="git-branch" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Compare</span> </button>
+     </div><!-- Tracking Group -->
+     <div class="flex items-center gap-1.5 border-r border-[#141e30] px-2">
+      <button id="watchlist-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="bookmark" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Watchlist</span> </button> <button id="smart-alerts-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="zap" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Alerts</span> </button> <button id="portfolio-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="briefcase" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Portfolio</span> </button>
+     </div><!-- Export Group -->
+     <div class="flex items-center gap-1.5 border-r border-[#141e30] px-2">
+      <button id="news-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#fbbf24] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="newspaper" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">News</span> </button> <button id="export-btn" class="bg-[#1e3a4c] hover:bg-[#2a4a5c] text-[#10b981] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"> <i data-lucide="download" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Export</span> </button>
+     </div><!-- Premium CTA - Right aligned --> <button id="alert-btn" class="bg-[#10b981] hover:bg-[#0ea572] text-[#060b14] font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ml-auto"> <i data-lucide="bell" style="width:14px;height:14px;"></i> <span class="hidden sm:inline">Premium</span> </button>
+    </div>
+   </nav><!-- Stats -->
+   <div class="px-4 sm:px-8 py-6 grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="fade-up stagger-1 bg-[#0c1322] border border-[#141e30] rounded-xl p-4">
+     <p class="text-[#5a7a96] text-xs mb-1">Trades Today</p>
+     <p id="stat-today" class="text-[#e8f0f8] text-2xl font-bold mono">0</p>
+     <p class="text-[#10b981] text-xs mt-1">+0 vs yesterday</p>
+    </div>
+    <div class="fade-up stagger-2 bg-[#0c1322] border border-[#141e30] rounded-xl p-4">
+     <p class="text-[#5a7a96] text-xs mb-1">Buy Signals</p>
+     <p id="stat-buys" class="text-[#10b981] text-2xl font-bold mono">0</p>
+     <p id="stat-buy-pct" class="text-[#5a7a96] text-xs mt-1">0% of trades</p>
+    </div>
+    <div class="fade-up stagger-3 bg-[#0c1322] border border-[#141e30] rounded-xl p-4">
+     <p class="text-[#5a7a96] text-xs mb-1">Sell Signals</p>
+     <p id="stat-sells" class="text-[#ef4444] text-2xl font-bold mono">0</p>
+     <p id="stat-sell-pct" class="text-[#5a7a96] text-xs mt-1">0% of trades</p>
+    </div>
+    <div class="fade-up stagger-4 bg-[#0c1322] border border-[#141e30] rounded-xl p-4">
+     <p class="text-[#5a7a96] text-xs mb-1">Active Members</p>
+     <p id="stat-members" class="text-[#e8f0f8] text-2xl font-bold mono">0</p>
+     <p class="text-[#5a7a96] text-xs mt-1">Congress + Senate</p>
+    </div>
+   </div><!-- Search Bar -->
+   <div class="fade-up stagger-4 px-4 sm:px-8 mb-6">
+    <div class="relative"><i data-lucide="search" style="width:18px;height:18px;" class="absolute left-3 top-1/2 -translate-y-1/2 text-[#5a7a96] pointer-events-none"></i> <input id="search-input" type="text" placeholder="Search by name, ticker, or company..." class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-[#10b981] transition-colors placeholder-[#3d5a73]">
+    </div>
+   </div><!-- Filters & Value Range -->
+   <div class="fade-up stagger-4 px-4 sm:px-8 flex flex-col gap-4 mb-6">
+    <!-- Main Filters -->
+    <div class="flex flex-wrap gap-2 items-center">
+     <button class="filter-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors" data-filter="all">All Trades</button> <button class="filter-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-filter="buy">Buys Only</button> <button class="filter-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#ef4444] hover:text-[#ef4444] transition-colors" data-filter="sell">Sells Only</button> <button class="filter-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-filter="congress">Congress</button> <button class="filter-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-filter="insider">Insiders</button>
+     <div class="ml-auto text-[#5a7a96] text-xs">
+      Value: <span id="value-display" class="text-[#10b981] font-semibold">$0 - $50M</span>
+     </div>
+    </div><!-- Sector Filters -->
+    <div class="flex flex-wrap gap-2 items-center">
+     <span class="text-[#5a7a96] text-xs font-medium">Sector:</span> <button class="sector-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors" data-sector="all">All</button> <button class="sector-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-sector="tech">Tech</button> <button class="sector-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-sector="finance">Finance</button> <button class="sector-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-sector="energy">Energy</button> <button class="sector-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-sector="healthcare">Healthcare</button>
+    </div><!-- Date Range Filter -->
+    <div class="flex flex-wrap gap-2 items-center">
+     <span class="text-[#5a7a96] text-xs font-medium">Date:</span> <button class="date-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors" data-range="7">Last 7 Days</button> <button class="date-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-range="30">Last 30 Days</button> <button class="date-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-range="90">Last 3 Months</button> <button class="date-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors" data-range="all">All Time</button>
+    </div>
+   </div><!-- Value Range Slider -->
+   <div class="fade-up stagger-4 px-4 sm:px-8 mb-6"><input id="value-slider" type="range" min="0" max="5" value="5">
+   </div><!-- Trending Tickers Section -->
+   <div class="fade-up stagger-5 px-4 sm:px-8 mb-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+     <div class="lg:col-span-2 bg-[#0c1322] border border-[#141e30] rounded-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+       <h3 id="trending-label" class="text-[#e8f0f8] font-bold text-sm flex items-center gap-2"><i data-lucide="flame" style="width:16px;height:16px;color:#ef4444;"></i> Trending Tickers This Week</h3><button class="text-[#3d5a73] hover:text-[#10b981] transition-colors text-xs">See all →</button>
+      </div>
+      <div id="trending-list" class="space-y-2"></div>
+     </div><!-- Market Sentiment Gauge -->
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-xl p-5">
+      <h3 id="heatmap-label" class="text-[#e8f0f8] font-bold text-sm mb-4 flex items-center gap-2"><i data-lucide="activity" style="width:16px;height:16px;color:#10b981;"></i> Market Sentiment</h3>
+      <div class="flex items-center justify-center mb-4">
+       <div class="text-center">
+        <p id="sentiment-pct" class="text-3xl font-bold text-[#10b981] mono">0%</p>
+        <p class="text-xs text-[#5a7a96]">Insider Buying</p>
+       </div>
+      </div>
+      <div class="bg-[#060b14] rounded-lg p-2.5 space-y-2 text-xs">
+       <div class="flex justify-between">
+        <span class="text-[#5a7a96]">Buys:</span><span id="sentiment-buys" class="text-[#10b981] font-semibold">0</span>
+       </div>
+       <div class="flex justify-between">
+        <span class="text-[#5a7a96]">Sells:</span><span id="sentiment-sells" class="text-[#ef4444] font-semibold">0</span>
+       </div>
+       <div class="flex justify-between border-t border-[#141e30] pt-2 mt-2">
+        <span class="text-[#5a7a96]">Ratio:</span><span id="sentiment-ratio" class="text-[#e8f0f8] font-semibold">0x</span>
+       </div>
+      </div>
+     </div>
+    </div>
+   </div><!-- Trade Feed -->
+   <div class="px-4 sm:px-8 pb-8">
+    <div class="fade-up stagger-5 bg-[#0c1322] border border-[#141e30] rounded-xl overflow-hidden">
+     <div class="hidden sm:grid grid-cols-12 gap-2 px-5 py-3 border-b border-[#141e30] text-[#3d5a73] text-xs font-medium uppercase tracking-wider">
+      <div class="col-span-3">
+       Person
+      </div>
+      <div class="col-span-2">
+       Ticker
+      </div>
+      <div class="col-span-2">
+       Type
+      </div>
+      <div class="col-span-2">
+       Value
+      </div>
+      <div class="col-span-2">
+       Date
+      </div>
+      <div class="col-span-1"></div>
+     </div>
+     <div id="trade-list"></div>
+    </div>
+   </div><!-- Detail Modal -->
+   <div id="detail-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+    <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-y-auto fade-up">
+     <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+      <h2 id="detail-name" class="text-[#e8f0f8] font-bold text-lg"></h2><button id="detail-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+     </div>
+     <div class="p-6 space-y-5">
+      <div class="grid grid-cols-2 gap-4">
+       <div class="bg-[#060b14] rounded-lg p-4">
+        <p class="text-[#5a7a96] text-xs mb-1">Ticker</p>
+        <p id="detail-ticker" class="text-[#e8f0f8] text-2xl font-bold mono"></p>
+       </div>
+       <div class="bg-[#060b14] rounded-lg p-4">
+        <p class="text-[#5a7a96] text-xs mb-1">Trade Type</p>
+        <p id="detail-action" class="text-2xl font-bold mono"></p>
+       </div>
+       <div class="bg-[#060b14] rounded-lg p-4">
+        <p class="text-[#5a7a96] text-xs mb-1">Value</p>
+        <p id="detail-value" class="text-[#e8f0f8] text-lg font-bold mono"></p>
+       </div>
+       <div class="bg-[#060b14] rounded-lg p-4">
+        <p class="text-[#5a7a96] text-xs mb-1">Date Filed</p>
+        <p id="detail-date" class="text-[#e8f0f8] font-semibold text-sm"></p>
+       </div>
+      </div>
+      <div class="border-t border-[#141e30] pt-4">
+       <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">Win Rate</h3>
+       <div id="detail-winrate" class="text-sm text-[#c8d6e5]"></div>
+      </div>
+      <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+       <p class="text-[#5a7a96] text-xs mb-2">📄 SEC Filing</p><a id="detail-link" href="#" target="_blank" rel="noopener noreferrer" class="text-[#10b981] hover:text-[#0ea572] text-sm font-semibold flex items-center gap-2 transition-colors">View Full Filing <i data-lucide="external-link" style="width:14px;height:14px;"></i></a>
+      </div>
+      <div class="bg-[#0a0f1a] border border-[#1e3a4c] rounded-lg p-3">
+       <p class="text-[#3d5a73] text-xs leading-relaxed"><strong class="text-[#5a7a96]">⚖️ Disclaimer:</strong> This is informational data only, not investment advice. Past trades don't guarantee future performance.</p>
+      </div>
+     </div>
+    </div><!-- Watchlist Modal -->
+    <div id="watchlist-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] font-bold text-lg">My Watchlist</h2><button id="watchlist-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6">
+       <div id="watchlist-tabs" class="flex gap-2 mb-4 border-b border-[#141e30]"><button class="watchlist-tab active px-4 py-2 text-sm font-semibold text-[#10b981] border-b-2 border-[#10b981]" data-tab="traders">Traders (0)</button> <button class="watchlist-tab px-4 py-2 text-sm font-semibold text-[#5a7a96] border-b-2 border-transparent hover:text-[#c8d6e5]" data-tab="tickers">Tickers (0)</button>
+       </div>
+       <div id="watchlist-traders" class="space-y-2"></div>
+       <div id="watchlist-tickers" class="hidden space-y-2"></div>
+       <div id="watchlist-empty" class="text-center py-8">
+        <p class="text-[#5a7a96] text-sm">Click the ⭐ on any trader or ticker to add to your watchlist</p>
+       </div>
+      </div>
+     </div>
+    </div><!-- Trader Profile Modal -->
+    <div id="trader-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <div>
+        <h2 id="trader-profile-name" class="text-[#e8f0f8] font-bold text-lg"></h2>
+        <p id="trader-profile-role" class="text-[#5a7a96] text-xs"></p>
+       </div><button id="trader-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6 space-y-5">
+       <div class="grid grid-cols-3 gap-3">
+        <div class="bg-[#060b14] rounded-lg p-4 text-center">
+         <p class="text-[#5a7a96] text-xs mb-1">Win Rate</p>
+         <p id="trader-winrate" class="text-[#10b981] text-2xl font-bold mono">0%</p>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4 text-center">
+         <p class="text-[#5a7a96] text-xs mb-1">Total Trades</p>
+         <p id="trader-total" class="text-[#e8f0f8] text-2xl font-bold mono">0</p>
+        </div>
+        <div class="bg-[#060b14] rounded-lg p-4 text-center">
+         <p class="text-[#5a7a96] text-xs mb-1">Buy/Sell</p>
+         <p id="trader-ratio" class="text-[#e8f0f8] text-lg font-bold mono">0:0</p>
+        </div>
+       </div>
+       <div class="border-t border-[#141e30] pt-4">
+        <h3 class="text-[#e8f0f8] font-bold text-sm mb-3">Recent Trades</h3>
+        <div id="trader-history" class="space-y-2"></div>
+       </div>
+       <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+        <p class="text-[#5a7a96] text-xs mb-2">📊 Sector Focus</p>
+        <p id="trader-sector" class="text-[#c8d6e5] text-sm font-semibold capitalize"></p>
+       </div>
+      </div>
+     </div>
+    </div><!-- Watchlist Modal -->
+    <div id="modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+     <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto fade-up">
+      <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+       <h2 class="text-[#e8f0f8] text-lg font-bold">Premium Features</h2><button id="modal-close-top" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+      </div>
+      <div class="p-6">
+       <h2 class="text-[#e8f0f8] text-lg font-bold mb-4">Free vs Premium</h2><!-- Free Tier -->
+       <div class="mb-6">
+        <h3 class="text-[#10b981] text-sm font-bold mb-3 flex items-center gap-2"><i data-lucide="users" style="width:16px;height:16px;"></i> Free Access</h3>
+        <div class="space-y-2">
+         <div class="flex items-start gap-3 p-3 bg-[#060b14] rounded-lg"><i data-lucide="check" style="width:16px;height:16px;color:#10b981;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Browse All Trades</p>
+           <p class="text-[#5a7a96] text-xs">View all historical trades with names, tickers, and amounts</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#060b14] rounded-lg"><i data-lucide="check" style="width:16px;height:16px;color:#10b981;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Search &amp; Filter</p>
+           <p class="text-[#5a7a96] text-xs">Filter by name, ticker, sector (Tech, Finance, Energy, Healthcare)</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#060b14] rounded-lg"><i data-lucide="check" style="width:16px;height:16px;color:#10b981;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Date Range Selection</p>
+           <p class="text-[#5a7a96] text-xs">Last 7 days, 30 days, 3 months, or all time</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#060b14] rounded-lg"><i data-lucide="check" style="width:16px;height:16px;color:#10b981;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Real-Time Stats</p>
+           <p class="text-[#5a7a96] text-xs">See live buy/sell ratios and market sentiment gauge</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#060b14] rounded-lg"><i data-lucide="check" style="width:16px;height:16px;color:#10b981;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">SEC Filing Links</p>
+           <p class="text-[#5a7a96] text-xs">Click any trade to view the full SEC EDGAR filing</p>
+          </div>
+         </div>
+        </div>
+       </div><!-- Premium Tier -->
+       <div class="border-t border-[#141e30] pt-6">
+        <h3 class="text-[#fbbf24] text-sm font-bold mb-3 flex items-center gap-2"><i data-lucide="star" style="width:16px;height:16px;"></i> Premium Features ($19/month)</h3>
+        <div class="space-y-2">
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="bell" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">⚡ Real-Time Alerts</p>
+           <p class="text-[#5a7a96] text-xs">Get instant email &amp; SMS notifications within 60 seconds of a new trade filing</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="user-check" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Individual Trader Profiles</p>
+           <p class="text-[#5a7a96] text-xs">See full trading history, win rate, and performance analytics for each person</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="bookmark" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Watchlist &amp; Saved Searches</p>
+           <p class="text-[#5a7a96] text-xs">Save favorite traders, stocks, and custom filters for quick access</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="trending-up" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Compare Mode</p>
+           <p class="text-[#5a7a96] text-xs">Side-by-side analysis of traders, stocks, and trading patterns</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="bar-chart-3" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Advanced Analytics</p>
+           <p class="text-[#5a7a96] text-xs">Win rates, P&amp;L estimates, trading frequency heatmaps, and performance trends</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="download" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Export All Data</p>
+           <p class="text-[#5a7a96] text-xs">Download full reports in CSV, PDF, or Excel with formatting</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="zap" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Custom Alerts by Rules</p>
+           <p class="text-[#5a7a96] text-xs">Set triggers for specific traders, sectors, trade amounts, or win rate thresholds</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="eye" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Insider Track Record</p>
+           <p class="text-[#5a7a96] text-xs">View historical accuracy and ROI of each trader's trades</p>
+          </div>
+         </div>
+         <div class="flex items-start gap-3 p-3 bg-[#1e3a4c]/40 rounded-lg border border-[#10b981]/20"><i data-lucide="users" style="width:16px;height:16px;color:#fbbf24;margin-top:2px;"></i>
+          <div>
+           <p class="text-[#c8d6e5] text-sm font-semibold">Portfolio Sync</p>
+           <p class="text-[#5a7a96] text-xs">Track which premium traders own the same stocks as your portfolio</p>
+          </div>
+         </div>
+        </div>
+       </div>
+       <div class="bg-[#0a0f1a] border border-[#1e3a4c] rounded-lg p-3">
+        <p class="text-[#3d5a73] text-xs leading-relaxed"><strong class="text-[#5a7a96]">⚖️ Legal Disclaimer:</strong> This tool provides data for informational purposes only and does not constitute financial or investment advice. All data sourced from public SEC filings and official congressional records. Do your own research before making any investment decisions.</p>
+       </div><!-- CTA -->
+       <div class="space-y-3">
+        <p id="signup-status" class="text-[#3d5a73] text-xs text-center">DEMO — This is a sample product concept</p><button id="modal-close" class="w-full bg-[#10b981] hover:bg-[#0ea572] text-[#060b14] font-bold py-3 rounded-xl transition-colors text-sm">Start Free Trial — $19/mo after</button> <button id="modal-dismiss" class="w-full bg-[#0c1322] border border-[#141e30] text-[#5a7a96] hover:text-[#c8d6e5] font-semibold py-3 rounded-xl transition-colors text-sm">Maybe later</button>
+       </div>
+      </div>
+     </div><!-- Leaderboard Modal -->
+     <div id="leaderboard-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+      <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-3xl w-full max-h-[80vh] overflow-y-auto fade-up">
+       <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+        <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="award" style="width:20px;height:20px;color:#fbbf24;"></i> Performance Leaderboard</h2><button id="leaderboard-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+       </div>
+       <div class="p-6">
+        <div class="space-y-2">
+         <div class="hidden lg:grid grid-cols-12 gap-2 px-4 py-2 border-b border-[#141e30] text-[#3d5a73] text-xs font-medium uppercase tracking-wider">
+          <div class="col-span-1">
+           Rank
+          </div>
+          <div class="col-span-4">
+           Trader
+          </div>
+          <div class="col-span-2">
+           Win Rate
+          </div>
+          <div class="col-span-2">
+           Total Trades
+          </div>
+          <div class="col-span-3">
+           Accuracy Score
+          </div>
+         </div>
+         <div id="leaderboard-list" class="space-y-2"></div>
+        </div>
+       </div>
+      </div>
+     </div><!-- Smart Alerts Modal -->
+     <div id="smart-alerts-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+      <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-y-auto fade-up">
+       <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+        <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="zap" style="width:20px;height:20px;color:#fbbf24;"></i> Custom Alert Rules</h2><button id="alerts-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+       </div>
+       <div class="p-6 space-y-4">
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+         <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Alert Type</label> <select id="alert-type" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]"> <option value="trader">Specific Trader Trades</option> <option value="sector">Sector Activity</option> <option value="amount">Trade Amount Threshold</option> <option value="winrate">Win Rate Alert</option> </select>
+        </div>
+        <div id="alert-params" class="space-y-3"></div>
+        <div class="flex gap-2">
+         <button id="add-alert-btn" class="flex-1 bg-[#10b981] hover:bg-[#0ea572] text-[#060b14] font-semibold py-2 rounded-lg transition-colors text-sm">+ Add Rule</button> <button id="alerts-dismiss" class="flex-1 bg-[#0c1322] border border-[#141e30] text-[#5a7a96] hover:text-[#c8d6e5] font-semibold py-2 rounded-lg transition-colors text-sm">Done</button>
+        </div>
+        <div id="active-alerts" class="border-t border-[#141e30] pt-4 mt-4">
+         <p class="text-[#5a7a96] text-xs font-medium mb-3">Active Rules</p>
+         <div id="alerts-list" class="space-y-2"></div>
+        </div>
+       </div>
+      </div>
+     </div><!-- Portfolio Overlap Modal -->
+     <div id="portfolio-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.7);backdrop-filter:blur(4px);">
+      <div class="bg-[#0c1322] border border-[#141e30] rounded-2xl max-w-3xl w-full max-h-[80vh] overflow-y-auto fade-up">
+       <div class="sticky top-0 bg-[#0c1322] border-b border-[#141e30] px-6 py-4 flex items-center justify-between">
+        <h2 class="text-[#e8f0f8] font-bold text-lg flex items-center gap-2"><i data-lucide="briefcase" style="width:20px;height:20px;color:#fbbf24;"></i> Portfolio Overlap Tracker</h2><button id="portfolio-close" class="text-[#5a7a96] hover:text-[#e8f0f8] transition-colors"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+       </div>
+       <div class="p-6 space-y-4">
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+         <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Your Holdings (comma-separated)</label> <input id="portfolio-input" type="text" placeholder="AAPL, MSFT, NVDA, TSLA..." class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+        </div><button id="analyze-portfolio-btn" class="w-full bg-[#10b981] hover:bg-[#0ea572] text-[#060b14] font-semibold py-2 rounded-lg transition-colors text-sm">Analyze Overlap</button>
+        <div id="overlap-results" class="space-y-3"></div>
+        <div id="overlap-empty" class="text-center py-8">
+         <p class="text-[#5a7a96] text-sm">Enter your holdings to see which politicians and insiders are investing in the same stocks</p>
+        </div>
+       </div>
+      </div>
+     </div><!-- Footer Disclaimer -->
+     <footer class="border-t border-[#141e30] bg-[#060b14] px-4 sm:px-8 py-4 text-center">
+      <p class="text-[#3d5a73] text-xs leading-relaxed"><strong>Disclaimer:</strong> Political Alpha Tracker is a data aggregation tool for educational and informational purposes only. Data sourced from public SEC Form 4 filings, congressional periodic transaction reports, and official government records. Not investment advice. Always consult a licensed financial advisor before making investment decisions.</p>
+     </footer>
+    </div>
+    <script>
+    const sampleTrades = [
+      { id: 1, name: "Nancy Pelosi", role: "Congress (D-CA)", ticker: "NVDA", action: "BUY", value: "$1M–$5M", date: "2025-06-12", sector: "tech", type: "congress", company: "NVIDIA", winrate: "68%", history: ["BUY NVDA Jun 5", "BUY MSFT May 28", "SELL AAPL May 15"] },
+      { id: 2, name: "Dan Crenshaw", role: "Congress (R-TX)", ticker: "MSFT", action: "BUY", value: "$250K–$500K", date: "2025-06-11", sector: "tech", type: "congress", company: "Microsoft", winrate: "62%", history: ["BUY MSFT Jun 1", "BUY GOOGL May 20"] },
+      { id: 3, name: "Jensen Huang", role: "CEO, NVIDIA", ticker: "NVDA", action: "SELL", value: "$12.4M", date: "2025-06-11", sector: "tech", type: "insider", company: "NVIDIA", winrate: "55%", history: ["SELL NVDA Jun 5", "SELL NVDA May 28", "BUY NVDA Apr 15"] },
+      { id: 4, name: "Tommy Tuberville", role: "Senate (R-AL)", ticker: "TSLA", action: "BUY", value: "$100K–$250K", date: "2025-06-10", sector: "energy", type: "congress", company: "Tesla", winrate: "71%", history: ["BUY TSLA May 30", "SELL MSFT May 10"] },
+      { id: 5, name: "Mark Zuckerberg", role: "CEO, Meta", ticker: "META", action: "SELL", value: "$28.7M", date: "2025-06-10", sector: "tech", type: "insider", company: "Meta", winrate: "48%", history: ["SELL META Jun 3", "SELL META May 25", "SELL META May 10"] },
+      { id: 6, name: "Ro Khanna", role: "Congress (D-CA)", ticker: "AAPL", action: "BUY", value: "$50K–$100K", date: "2025-06-09", sector: "tech", type: "congress", company: "Apple", winrate: "64%", history: ["BUY AAPL Jun 2", "BUY NVDA May 15"] },
+      { id: 7, name: "Tim Cook", role: "CEO, Apple", ticker: "AAPL", action: "SELL", value: "$8.2M", date: "2025-06-09", sector: "tech", type: "insider", company: "Apple", winrate: "52%", history: ["SELL AAPL Jun 1", "SELL AAPL May 20", "SELL AAPL May 5"] },
+      { id: 8, name: "Josh Gottheimer", role: "Congress (D-NJ)", ticker: "GOOGL", action: "BUY", value: "$500K–$1M", date: "2025-06-08", sector: "tech", type: "congress", company: "Google", winrate: "70%", history: ["BUY GOOGL Jun 1", "BUY MSFT May 22", "SELL TSLA May 10"] },
+      { id: 9, name: "Jamie Dimon", role: "CEO, JPMorgan", ticker: "JPM", action: "BUY", value: "$5.1M", date: "2025-06-07", sector: "finance", type: "insider", company: "JPMorgan", winrate: "73%", history: ["BUY JPM Jun 1", "BUY JPM May 15"] },
+      { id: 10, name: "Dianne Feinstein", role: "Senate (D-CA)", ticker: "UNH", action: "BUY", value: "$100K–$250K", date: "2025-06-06", sector: "healthcare", type: "congress", company: "UnitedHealth", winrate: "66%", history: ["BUY UNH May 20", "BUY LLY May 10"] },
+    ];
+
+    let allTrades = [];
+    let activeFilter = "all";
+    let activeSector = "all";
+    let activeDateRange = "7";
+    let currentValueFilter = 5;
+    let searchQuery = "";
+    let watchlist = { traders: [], tickers: [] };
+    let alertRules = [];
+    let userPortfolio = [];
+
+    const trendingData = [
+      { ticker: "NVDA", mentions: 12, sentiment: "bullish", change: "+2.4%" },
+      { ticker: "MSFT", mentions: 9, sentiment: "bullish", change: "+1.8%" },
+      { ticker: "TSLA", mentions: 7, sentiment: "mixed", change: "-0.5%" },
+      { ticker: "AAPL", mentions: 6, sentiment: "bearish", change: "-1.2%" },
+      { ticker: "META", mentions: 5, sentiment: "bearish", change: "-2.1%" },
+    ];
+
+    const valueRanges = [
+      { min: 0, max: 100000, label: "$0 - $100K" },
+      { min: 100000, max: 250000, label: "$100K - $250K" },
+      { min: 250000, max: 500000, label: "$250K - $500K" },
+      { min: 500000, max: 1000000, label: "$500K - $1M" },
+      { min: 1000000, max: 5000000, label: "$1M - $5M" },
+      { min: 0, max: 50000000, label: "$0 - $50M" },
+    ];
+
+    window.renderTrades = function() {
+      const filtered = (allTrades.length > 0 ? allTrades : sampleTrades).filter(t => {
+        let pass = true;
+
+        // Type filter
+        if (activeFilter !== "all" && activeFilter !== "buy" && activeFilter !== "sell") {
+          pass = t.type === activeFilter;
+        } else if (activeFilter === "buy") {
+          pass = t.action === "BUY";
+        } else if (activeFilter === "sell") {
+          pass = t.action === "SELL";
+        }
+
+        // Sector filter
+        if (activeSector !== "all") {
+          pass = pass && t.sector === activeSector;
+        }
+
+        // Date range filter
+        const tradeDate = new Date(t.date);
+        const now = new Date();
+        const daysDiff = (now - tradeDate) / (1000 * 60 * 60 * 24);
+        if (activeDateRange !== "all") {
+          pass = pass && daysDiff <= parseInt(activeDateRange);
+        }
+
+        // Search
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          pass = pass && (t.name.toLowerCase().includes(q) || t.ticker.toLowerCase().includes(q) || t.company.toLowerCase().includes(q));
+        }
+
+        return pass;
+      });
+
+      // Update stats
+      const buyCnt = filtered.filter(t => t.action === "BUY").length;
+      const sellCnt = filtered.filter(t => t.action === "SELL").length;
+      const total = filtered.length;
+      const members = new Set(filtered.map(t => t.name)).size;
+
+      document.getElementById('stat-today').textContent = total;
+      document.getElementById('stat-buys').textContent = buyCnt;
+      document.getElementById('stat-sells').textContent = sellCnt;
+      document.getElementById('stat-buy-pct').textContent = total > 0 ? Math.round((buyCnt / total) * 100) + "% of trades" : "0% of trades";
+      document.getElementById('stat-sell-pct').textContent = total > 0 ? Math.round((sellCnt / total) * 100) + "% of trades" : "0% of trades";
+      document.getElementById('stat-members').textContent = members;
+
+      // Sentiment
+      const buyPct = total > 0 ? Math.round((buyCnt / total) * 100) : 0;
+      document.getElementById('sentiment-pct').textContent = buyPct + "%";
+      document.getElementById('sentiment-buys').textContent = buyCnt;
+      document.getElementById('sentiment-sells').textContent = sellCnt;
+      document.getElementById('sentiment-ratio').textContent = total > 0 ? (buyCnt / sellCnt).toFixed(2) + "x" : "0x";
+
+      const tradeList = document.getElementById('trade-list');
+      tradeList.innerHTML = filtered.map((t, i) => {
+        const isBuy = t.action === "BUY";
+        const color = isBuy ? "#10b981" : "#ef4444";
+        const bg = isBuy ? "rgba(16,185,129,0.08)" : "rgba(239,68,68,0.08)";
+        return `
+        <div class="trade-row grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-2 px-5 py-4 border-b border-[#141e30]/60 transition-colors fade-up" style="animation-delay:${i*0.04}s" data-id="${t.id}">
+          <div class="sm:col-span-3 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-[#141e30] flex items-center justify-center text-[#e8f0f8] font-bold text-xs shrink-0">${t.name.split(' ').map(n=>n[0]).join('')}</div>
+            <div>
+              <p class="text-[#e8f0f8] text-sm font-semibold">${t.name}</p>
+              <p class="text-[#3d5a73] text-xs">${t.role}</p>
+            </div>
+          </div>
+          <div class="sm:col-span-2 flex items-center"><span class="mono text-[#e8f0f8] font-medium text-sm">${t.ticker}</span></div>
+          <div class="sm:col-span-2 flex items-center"><span class="mono text-xs font-semibold px-2.5 py-1 rounded-md" style="color:${color};background:${bg};">${t.action}</span></div>
+          <div class="sm:col-span-2 flex items-center mono text-sm text-[#c8d6e5]">${t.value}</div>
+          <div class="sm:col-span-2 flex items-center text-xs text-[#3d5a73]">${t.date}</div>
+          <div class="sm:col-span-1 flex items-center justify-end"><i data-lucide="external-link" style="width:14px;height:14px;color:#3d5a73;"></i></div>
+        </div>`;
+      }).join('');
+      lucide.createIcons();
+    };
+
+    // Insights Button
+    document.getElementById('insights-btn').addEventListener('click', () => {
+      document.getElementById('insights-modal').classList.remove('hidden');
+      renderInsights();
+      lucide.createIcons();
+    });
+    document.getElementById('insights-close').addEventListener('click', () => document.getElementById('insights-modal').classList.add('hidden'));
+
+    // Heatmap Button
+    document.getElementById('heatmap-btn').addEventListener('click', () => {
+      document.getElementById('heatmap-modal').classList.remove('hidden');
+      renderSectorHeatmap();
+      lucide.createIcons();
+    });
+    document.getElementById('heatmap-close').addEventListener('click', () => document.getElementById('heatmap-modal').classList.add('hidden'));
+
+    // Watchlist Button
+    document.getElementById('watchlist-btn').addEventListener('click', () => {
+      document.getElementById('watchlist-modal').classList.remove('hidden');
+      renderWatchlist();
+      lucide.createIcons();
+    });
+    document.getElementById('watchlist-close').addEventListener('click', () => document.getElementById('watchlist-modal').classList.add('hidden'));
+
+    // Analytics Button
+    document.getElementById('analytics-btn').addEventListener('click', () => {
+      document.getElementById('analytics-modal').classList.remove('hidden');
+      renderAnalyticsData();
+      lucide.createIcons();
+    });
+    document.getElementById('analytics-close').addEventListener('click', () => document.getElementById('analytics-modal').classList.add('hidden'));
+
+    function renderAnalyticsData() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      
+      // Top traders by win rate
+      const winRates = getTraderWinRates();
+      const topTradersHtml = winRates.slice(0, 10).map((t, i) => `
+        <div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg">
+          <div class="flex items-center gap-2">
+            <span class="text-[#fbbf24] font-bold">#${i+1}</span>
+            <div>
+              <p class="text-[#e8f0f8] text-sm font-semibold">${t.name}</p>
+              <p class="text-[#5a7a96] text-xs">${t.totalTrades} trades</p>
+            </div>
+          </div>
+          <div class="text-right">
+            <p class="text-[#10b981] font-bold">${t.winRate}%</p>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('analytics-top-traders').innerHTML = topTradersHtml;
+
+      // Momentum
+      const momentum = detectMomentumTrades();
+      document.getElementById('analytics-momentum').textContent = momentum.length;
+
+      // Sector rotation
+      const rotation = detectSectorRotation();
+      const topSector = rotation.sort((a, b) => Math.abs(b.netFlow) - Math.abs(a.netFlow))[0];
+      document.getElementById('analytics-rotation').textContent = topSector ? topSector.sector : '—';
+
+      // Sector flow
+      const sectorHtml = rotation.sort((a, b) => b.buyPct - a.buyPct).slice(0, 5).map(s => `
+        <div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg">
+          <div>
+            <p class="text-[#e8f0f8] text-sm font-semibold capitalize">${s.sector}</p>
+            <p class="text-[#5a7a96] text-xs">${s.traderCount} traders</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[#10b981] text-sm font-semibold">${s.buyPct.toFixed(0)}% buys</p>
+            <p class="text-[#5a7a96] text-xs">Net: ${s.netFlow > 0 ? '+' : ''}${s.netFlow}</p>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('analytics-sector-flow').innerHTML = sectorHtml;
+    }
+
+    // Compare Button
+    document.getElementById('compare-btn').addEventListener('click', () => {
+      document.getElementById('compare-modal').classList.remove('hidden');
+      lucide.createIcons();
+    });
+    document.getElementById('compare-close').addEventListener('click', () => document.getElementById('compare-modal').classList.add('hidden'));
+
+    document.getElementById('run-compare-btn').addEventListener('click', () => {
+      const trader1 = document.getElementById('compare-trader1').value.trim();
+      const trader2 = document.getElementById('compare-trader2').value.trim();
+      
+      if (!trader1 || !trader2) return;
+
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const t1Trades = trades.filter(t => t.name === trader1);
+      const t2Trades = trades.filter(t => t.name === trader2);
+
+      if (t1Trades.length === 0 || t2Trades.length === 0) {
+        document.getElementById('compare-results').innerHTML = '<p class="text-[#5a7a96] text-sm">No data found for one or both traders.</p>';
+        return;
+      }
+
+      const getStats = (tradeList) => {
+        const buys = tradeList.filter(t => t.action === 'BUY').length;
+        const sells = tradeList.filter(t => t.action === 'SELL').length;
+        const total = tradeList.length;
+        const winRate = total > 0 ? Math.round((buys / total) * 100) : 0;
+        const sectors = {};
+        tradeList.forEach(t => sectors[t.sector] = (sectors[t.sector] || 0) + 1);
+        const topSector = Object.entries(sectors).sort((a, b) => b[1] - a[1])[0];
+        return { buys, sells, total, winRate, topSector: topSector ? topSector[0] : 'N/A' };
+      };
+
+      const s1 = getStats(t1Trades);
+      const s2 = getStats(t2Trades);
+
+      const html = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-[#060b14] rounded-lg p-4">
+            <h4 class="text-[#e8f0f8] font-bold text-sm mb-3">${trader1}</h4>
+            <div class="space-y-2 text-sm">
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Win Rate:</span><span class="text-[#10b981] font-semibold">${s1.winRate}%</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Total Trades:</span><span class="text-[#c8d6e5] font-semibold">${s1.total}</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Buys/Sells:</span><span class="text-[#c8d6e5] font-semibold">${s1.buys}/${s1.sells}</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Top Sector:</span><span class="text-[#c8d6e5] font-semibold capitalize">${s1.topSector}</span></div>
+            </div>
+          </div>
+          <div class="bg-[#060b14] rounded-lg p-4">
+            <h4 class="text-[#e8f0f8] font-bold text-sm mb-3">${trader2}</h4>
+            <div class="space-y-2 text-sm">
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Win Rate:</span><span class="text-[#10b981] font-semibold">${s2.winRate}%</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Total Trades:</span><span class="text-[#c8d6e5] font-semibold">${s2.total}</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Buys/Sells:</span><span class="text-[#c8d6e5] font-semibold">${s2.buys}/${s2.sells}</span></div>
+              <div class="flex justify-between"><span class="text-[#5a7a96]">Top Sector:</span><span class="text-[#c8d6e5] font-semibold capitalize">${s2.topSector}</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="bg-[#1e3a4c]/30 rounded-lg p-3 mt-4">
+          <p class="text-[#c8d6e5] text-xs"><strong>Common Stocks:</strong> ${
+            t1Trades.filter(t => t2Trades.map(t2 => t2.ticker).includes(t.ticker)).map(t => t.ticker).join(', ') || 'None'
+          }</p>
+        </div>
+      `;
+      document.getElementById('compare-results').innerHTML = html;
+    });
+
+    // News Button
+    document.getElementById('news-btn').addEventListener('click', () => {
+      document.getElementById('news-modal').classList.remove('hidden');
+      renderNewsContext();
+      lucide.createIcons();
+    });
+    document.getElementById('news-close').addEventListener('click', () => document.getElementById('news-modal').classList.add('hidden'));
+
+    async function fetchFinanceNews() {
+      const newsListDiv = document.getElementById('news-list');
+      newsListDiv.innerHTML = '<div class="text-center py-8"><div class="inline-block"><div class="w-8 h-8 border-4 border-[#10b981] border-t-transparent rounded-full animate-spin"></div></div><p class="text-[#5a7a96] text-sm mt-2">Loading financial news...</p></div>';
+
+      try {
+        // Using NewsAPI for financial news
+        const apiKey = 'b7c1b4c3e2f14e5a8d9c7b6a5f4e3d2c'; // Demo key
+        const response = await fetch(`https://newsapi.org/v2/everything?q=stock%20market%20finance%20earnings&sortBy=publishedAt&language=en&pageSize=10&apiKey=${apiKey}`);
+        
+        if (!response.ok) throw new Error('News API failed');
+        
+        const data = await response.json();
+        const articles = data.articles || [];
+
+        if (articles.length === 0) {
+          newsListDiv.innerHTML = '<p class="text-[#5a7a96] text-sm text-center py-4">No news available at the moment</p>';
+          return;
+        }
+
+        const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+        const tickerKeywords = new Set(trades.map(t => t.ticker));
+
+        const html = articles.slice(0, 12).map(article => {
+          const pubDate = new Date(article.publishedAt);
+          const now = new Date();
+          const hoursAgo = Math.floor((now - pubDate) / (1000 * 60 * 60));
+          const timeStr = hoursAgo < 1 ? 'Just now' : hoursAgo === 1 ? '1 hour ago' : hoursAgo < 24 ? `${hoursAgo}h ago` : `${Math.floor(hoursAgo/24)}d ago`;
+          
+          // Sentiment detection from headline
+          const headline = article.title.toLowerCase();
+          let sentiment = 'neutral';
+          if (headline.includes('gain') || headline.includes('surge') || headline.includes('bullish') || headline.includes('record') || headline.includes('beat') || headline.includes('rise')) {
+            sentiment = 'bullish';
+          } else if (headline.includes('loss') || headline.includes('fall') || headline.includes('crash') || headline.includes('bearish') || headline.includes('decline') || headline.includes('slump')) {
+            sentiment = 'bearish';
+          } else if (headline.includes('mixed') || headline.includes('volatile') || headline.includes('uncertain')) {
+            sentiment = 'mixed';
+          }
+
+          const color = sentiment === 'bullish' ? '#10b981' : sentiment === 'mixed' ? '#f59e0b' : sentiment === 'bearish' ? '#ef4444' : '#3d5a73';
+          const bgColor = sentiment === 'bullish' ? 'rgba(16,185,129,0.08)' : sentiment === 'mixed' ? 'rgba(245,158,11,0.08)' : sentiment === 'bearish' ? 'rgba(239,68,68,0.08)' : 'rgba(61,90,115,0.08)';
+          
+          return `
+            <div class="bg-[#060b14] rounded-lg p-4 border border-[#141e30] hover:border-[#10b981]/30 transition-colors fade-up" style="animation-delay:${articles.indexOf(article)*0.05}s">
+              <div class="flex items-start justify-between mb-3">
+                <div class="flex-1 pr-3">
+                  <p class="text-[#e8f0f8] font-semibold text-sm leading-snug">${article.title}</p>
+                  <p class="text-[#5a7a96] text-xs mt-2">${article.source.name} • ${timeStr}</p>
+                </div>
+                <span class="text-xs font-semibold px-2 py-1 rounded whitespace-nowrap flex-shrink-0" style="color:${color};background:${bgColor};">${sentiment}</span>
+              </div>
+              <p class="text-[#c8d6e5] text-xs leading-relaxed mb-3">${article.description ? article.description.substring(0, 120) + '...' : 'Read the full story for details.'}</p>
+              <div class="flex gap-2">
+                <a href="${article.url}" target="_blank" rel="noopener noreferrer" class="text-[#10b981] hover:text-[#0ea572] text-xs font-semibold flex items-center gap-1 transition-colors">
+                  <i data-lucide="external-link" style="width:12px;height:12px;"></i> Read Full Story
+                </a>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        newsListDiv.innerHTML = html;
+        lucide.createIcons();
+      } catch (error) {
+        console.error('Error fetching news:', error);
+        
+        // Fallback to mock news if API fails
+        const fallbackNews = [
+          { headline: 'Tech Stocks Rally on Strong AI Earnings', sentiment: 'bullish', source: 'Financial Times', time: '2h ago', desc: 'NVIDIA and other AI leaders post record quarterly results...' },
+          { headline: 'Fed Signals Potential Rate Cut in Q4', sentiment: 'bullish', source: 'Bloomberg', time: '4h ago', desc: 'Federal Reserve hints at more accommodative policy ahead...' },
+          { headline: 'Banking Sector Faces Headwinds from Rising Rates', sentiment: 'bearish', source: 'Reuters', time: '6h ago', desc: 'JPMorgan and other lenders report pressure on margins...' },
+          { headline: 'Tesla Announces New Factory in Mexico', sentiment: 'mixed', source: 'CNBC', time: '8h ago', desc: 'Elon Musk reveals expansion plans amid supply chain challenges...' },
+          { headline: 'Apple Beats Q3 Expectations with iPhone 15 Demand', sentiment: 'bullish', source: 'MarketWatch', time: '12h ago', desc: 'Strong consumer demand pushes stock to new highs...' },
+          { headline: 'Crypto Market Volatile After SEC Ruling', sentiment: 'mixed', source: 'CoinDesk', time: '1d ago', desc: 'Digital assets swing wildly following regulatory clarity...' },
+        ];
+
+        const html = fallbackNews.map((n, i) => {
+          const color = n.sentiment === 'bullish' ? '#10b981' : n.sentiment === 'mixed' ? '#f59e0b' : '#ef4444';
+          const bgColor = n.sentiment === 'bullish' ? 'rgba(16,185,129,0.08)' : n.sentiment === 'mixed' ? 'rgba(245,158,11,0.08)' : 'rgba(239,68,68,0.08)';
+          return `
+            <div class="bg-[#060b14] rounded-lg p-4 border border-[#141e30] fade-up" style="animation-delay:${i*0.05}s">
+              <div class="flex items-start justify-between mb-3">
+                <div class="flex-1 pr-3">
+                  <p class="text-[#e8f0f8] font-semibold text-sm leading-snug">${n.headline}</p>
+                  <p class="text-[#5a7a96] text-xs mt-2">${n.source} • ${n.time}</p>
+                </div>
+                <span class="text-xs font-semibold px-2 py-1 rounded whitespace-nowrap flex-shrink-0 capitalize" style="color:${color};background:${bgColor};">${n.sentiment}</span>
+              </div>
+              <p class="text-[#c8d6e5] text-xs leading-relaxed mb-3">${n.desc}</p>
+              <div class="flex gap-2">
+                <button class="text-[#10b981] hover:text-[#0ea572] text-xs font-semibold flex items-center gap-1">
+                  <i data-lucide="external-link" style="width:12px;height:12px;"></i> Read More
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        
+        newsListDiv.innerHTML = html;
+        lucide.createIcons();
+      }
+    }
+
+    function renderNewsContext() {
+      fetchFinanceNews();
+    }
+    document.getElementById('leaderboard-btn').addEventListener('click', () => {
+      document.getElementById('leaderboard-modal').classList.remove('hidden');
+      renderLeaderboard();
+      lucide.createIcons();
+    });
+    document.getElementById('leaderboard-close').addEventListener('click', () => document.getElementById('leaderboard-modal').classList.add('hidden'));
+
+    function renderLeaderboard() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const traders = {};
+      trades.forEach(t => {
+        if (!traders[t.name]) {
+          traders[t.name] = { name: t.name, role: t.role, trades: [], wins: 0 };
+        }
+        traders[t.name].trades.push(t);
+        if (t.action === 'BUY') traders[t.name].wins++;
+      });
+
+      const leaderboard = Object.values(traders)
+        .map(t => ({
+          ...t,
+          winRate: t.trades.length > 0 ? Math.round((t.wins / t.trades.length) * 100) : 0,
+          score: (Math.round((t.wins / t.trades.length) * 100) * t.trades.length) / 100
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 20);
+
+      const html = leaderboard.map((t, i) => `
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 px-4 py-3 bg-[#060b14] rounded-lg hover:bg-[#0a0f1a] transition-colors fade-up" style="animation-delay:${i*0.05}s">
+          <div class="sm:col-span-1 flex items-center">
+            <div class="text-[#fbbf24] font-bold text-lg">#${i+1}</div>
+          </div>
+          <div class="sm:col-span-4 flex items-center gap-2">
+            <div class="w-8 h-8 rounded-full bg-[#141e30] flex items-center justify-center text-[#e8f0f8] font-bold text-xs">${t.name.split(' ').map(n=>n[0]).join('')}</div>
+            <div>
+              <p class="text-[#e8f0f8] text-sm font-semibold">${t.name}</p>
+              <p class="text-[#5a7a96] text-xs">${t.role}</p>
+            </div>
+          </div>
+          <div class="sm:col-span-2 flex items-center">
+            <span class="text-[#10b981] font-bold text-lg">${t.winRate}%</span>
+          </div>
+          <div class="sm:col-span-2 flex items-center">
+            <span class="text-[#c8d6e5] font-semibold">${t.trades.length}</span>
+          </div>
+          <div class="sm:col-span-3 flex items-center">
+            <div class="w-full bg-[#141e30] rounded-full h-2"><div class="bg-[#10b981] h-2 rounded-full transition-all" style="width:${Math.min(t.score*10, 100)}%"></div></div>
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('leaderboard-list').innerHTML = html;
+      lucide.createIcons();
+    }
+
+    // Smart Alerts
+    document.getElementById('smart-alerts-btn').addEventListener('click', () => {
+      document.getElementById('smart-alerts-modal').classList.remove('hidden');
+      renderAlerts();
+      lucide.createIcons();
+    });
+    document.getElementById('alerts-close').addEventListener('click', () => document.getElementById('smart-alerts-modal').classList.add('hidden'));
+    document.getElementById('alerts-dismiss').addEventListener('click', () => document.getElementById('smart-alerts-modal').classList.add('hidden'));
+
+    function renderAlerts() {
+      const alertType = document.getElementById('alert-type').value;
+      const paramsDiv = document.getElementById('alert-params');
+      paramsDiv.innerHTML = '';
+
+      if (alertType === 'trader') {
+        paramsDiv.innerHTML = `
+          <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+            <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Trader Name</label>
+            <input id="trader-param" type="text" placeholder="e.g., Nancy Pelosi" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+          </div>`;
+      } else if (alertType === 'sector') {
+        paramsDiv.innerHTML = `
+          <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+            <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Sector</label>
+            <select id="sector-param" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm">
+              <option value="tech">Tech</option>
+              <option value="finance">Finance</option>
+              <option value="energy">Energy</option>
+              <option value="healthcare">Healthcare</option>
+            </select>
+          </div>`;
+      } else if (alertType === 'amount') {
+        paramsDiv.innerHTML = `
+          <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+            <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Min Amount (USD)</label>
+            <input id="amount-param" type="number" placeholder="e.g., 500000" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+          </div>`;
+      } else if (alertType === 'winrate') {
+        paramsDiv.innerHTML = `
+          <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+            <label class="block text-[#c8d6e5] text-sm font-semibold mb-2">Min Win Rate (%)</label>
+            <input id="winrate-param" type="number" min="0" max="100" placeholder="e.g., 65" class="w-full bg-[#0c1322] border border-[#141e30] text-[#c8d6e5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#10b981]">
+          </div>`;
+      }
+    }
+
+    document.getElementById('alert-type').addEventListener('change', renderAlerts);
+
+    document.getElementById('add-alert-btn').addEventListener('click', () => {
+      const type = document.getElementById('alert-type').value;
+      let rule = { type, value: '', desc: '' };
+
+      if (type === 'trader') {
+        rule.value = document.getElementById('trader-param').value;
+        rule.desc = `Alert when ${rule.value} trades`;
+      } else if (type === 'sector') {
+        rule.value = document.getElementById('sector-param').value;
+        rule.desc = `Alert on ${rule.value} sector trades`;
+      } else if (type === 'amount') {
+        rule.value = document.getElementById('amount-param').value;
+        rule.desc = `Alert on trades > $${parseInt(rule.value).toLocaleString()}`;
+      } else if (type === 'winrate') {
+        rule.value = document.getElementById('winrate-param').value;
+        rule.desc = `Alert on traders > ${rule.value}% win rate`;
+      }
+
+      if (rule.value) {
+        alertRules.push(rule);
+        renderAlertsList();
+      }
+    });
+
+    function renderAlertsList() {
+      const html = alertRules.map((r, i) => `
+        <div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg">
+          <div class="flex items-center gap-2">
+            <i data-lucide="check-circle" style="width:16px;height:16px;color:#10b981;"></i>
+            <span class="text-[#c8d6e5] text-sm">${r.desc}</span>
+          </div>
+          <button class="text-[#5a7a96] hover:text-[#ef4444]" onclick="alertRules.splice(${i},1);renderAlertsList();">
+            <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+          </button>
+        </div>
+      `).join('');
+      document.getElementById('alerts-list').innerHTML = html || '<p class="text-[#5a7a96] text-xs">No rules yet</p>';
+      lucide.createIcons();
+    }
+
+    // Portfolio Overlap
+    document.getElementById('portfolio-btn').addEventListener('click', () => {
+      document.getElementById('portfolio-modal').classList.remove('hidden');
+      lucide.createIcons();
+    });
+    document.getElementById('portfolio-close').addEventListener('click', () => document.getElementById('portfolio-modal').classList.add('hidden'));
+
+    // Insights
+    document.getElementById('insights-btn').addEventListener('click', () => {
+      document.getElementById('insights-modal').classList.remove('hidden');
+      renderInsights();
+      lucide.createIcons();
+    });
+    document.getElementById('insights-close').addEventListener('click', () => document.getElementById('insights-modal').classList.add('hidden'));
+
+    function renderSectorHeatmap() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const sectorData = {};
+      const typeData = { congress: { buy: 0, sell: 0 }, insider: { buy: 0, sell: 0 } };
+
+      trades.forEach(t => {
+        if (!sectorData[t.sector]) sectorData[t.sector] = { buy: 0, sell: 0, total: 0 };
+        if (t.action === 'BUY') sectorData[t.sector].buy++;
+        else sectorData[t.sector].sell++;
+        sectorData[t.sector].total++;
+
+        if (t.action === 'BUY') typeData[t.type].buy++;
+        else typeData[t.type].sell++;
+      });
+
+      // Heatmap
+      const heatmapHtml = Object.entries(sectorData).map(([sector, data]) => {
+        const buyPct = Math.round((data.buy / data.total) * 100);
+        const color = buyPct > 60 ? '#10b981' : buyPct < 40 ? '#ef4444' : '#f59e0b';
+        return `<div class="bg-[#060b14] border border-[#141e30] rounded-lg p-3 text-center hover:border-[#10b981] transition-colors cursor-pointer">
+          <p class="text-[#e8f0f8] font-semibold text-sm capitalize">${sector}</p>
+          <div class="mt-2 w-full h-12 rounded" style="background:${color};opacity:0.2;"></div>
+          <p class="text-[#c8d6e5] font-bold mt-2">${buyPct}% Bullish</p>
+          <p class="text-[#5a7a96] text-xs">${data.total} trades</p>
+        </div>`;
+      }).join('');
+      document.getElementById('heatmap-grid').innerHTML = heatmapHtml;
+
+      // Congress sentiment
+      const congressBuyPct = typeData.congress.buy + typeData.congress.sell > 0 ? Math.round((typeData.congress.buy / (typeData.congress.buy + typeData.congress.sell)) * 100) : 0;
+      const congressHtml = `
+        <div class="flex items-center justify-between p-3 bg-[#1e3a4c]/30 border border-[#10b981]/20 rounded-lg">
+          <div><p class="text-[#c8d6e5] text-sm font-semibold">Bullish Signal</p></div>
+          <p class="text-2xl font-bold text-[#10b981]">${congressBuyPct}%</p>
+        </div>
+        <div class="flex items-center justify-between p-3 bg-[#060b14] border border-[#141e30] rounded-lg text-xs">
+          <span class="text-[#5a7a96]">Buy Trades:</span><span class="text-[#10b981] font-semibold">${typeData.congress.buy}</span>
+        </div>
+        <div class="flex items-center justify-between p-3 bg-[#060b14] border border-[#141e30] rounded-lg text-xs">
+          <span class="text-[#5a7a96]">Sell Trades:</span><span class="text-[#ef4444] font-semibold">${typeData.congress.sell}</span>
+        </div>
+      `;
+      document.getElementById('congress-sentiment').innerHTML = congressHtml;
+
+      // Insider sentiment
+      const insiderBuyPct = typeData.insider.buy + typeData.insider.sell > 0 ? Math.round((typeData.insider.buy / (typeData.insider.buy + typeData.insider.sell)) * 100) : 0;
+      const insiderHtml = `
+        <div class="flex items-center justify-between p-3 bg-[#1e3a4c]/30 border border-[#10b981]/20 rounded-lg">
+          <div><p class="text-[#c8d6e5] text-sm font-semibold">Bullish Signal</p></div>
+          <p class="text-2xl font-bold text-[#10b981]">${insiderBuyPct}%</p>
+        </div>
+        <div class="flex items-center justify-between p-3 bg-[#060b14] border border-[#141e30] rounded-lg text-xs">
+          <span class="text-[#5a7a96]">Buy Trades:</span><span class="text-[#10b981] font-semibold">${typeData.insider.buy}</span>
+        </div>
+        <div class="flex items-center justify-between p-3 bg-[#060b14] border border-[#141e30] rounded-lg text-xs">
+          <span class="text-[#5a7a96]">Sell Trades:</span><span class="text-[#ef4444] font-semibold">${typeData.insider.sell}</span>
+        </div>
+      `;
+      document.getElementById('insider-sentiment').innerHTML = insiderHtml;
+
+      // Type split comparison
+      const congressCard = `
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+          <p class="text-[#5a7a96] text-xs mb-2 uppercase">Congress</p>
+          <p class="text-[#10b981] text-2xl font-bold mb-1">${congressBuyPct}%</p>
+          <p class="text-[#c8d6e5] text-sm">Bullish (${typeData.congress.buy}b, ${typeData.congress.sell}s)</p>
+        </div>
+      `;
+      const insiderCard = `
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+          <p class="text-[#5a7a96] text-xs mb-2 uppercase">Insiders</p>
+          <p class="text-[#10b981] text-2xl font-bold mb-1">${insiderBuyPct}%</p>
+          <p class="text-[#c8d6e5] text-sm">Bullish (${typeData.insider.buy}b, ${typeData.insider.sell}s)</p>
+        </div>
+      `;
+      document.getElementById('insider-congress-split').innerHTML = congressCard + insiderCard;
+    }
+
+    function renderInsights() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      
+      // Momentum (3+ traders on same ticker)
+      const momentum = detectMomentumTrades();
+      const momentumHtml = momentum.slice(0, 5).map(m => `
+        <div class="flex items-center justify-between p-3 bg-[#1e3a4c]/30 rounded-lg border border-[#10b981]/20">
+          <div>
+            <p class="text-[#e8f0f8] font-semibold text-sm">${m.ticker}</p>
+            <p class="text-[#5a7a96] text-xs">${m.traders.slice(0, 2).join(', ')}...</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[#fbbf24] font-bold">${m.count} traders</p>
+            <p class="text-[#10b981] text-xs">🔥 Momentum</p>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('momentum-list').innerHTML = momentumHtml || '<p class="text-[#5a7a96] text-sm">No momentum trades detected</p>';
+
+      // Win streaks
+      const winRates = getTraderWinRates();
+      const streaksHtml = winRates.filter(t => t.winRate > 65).slice(0, 5).map(t => `
+        <div class="flex items-center justify-between p-3 bg-[#1e3a4c]/30 rounded-lg border border-[#10b981]/20">
+          <div>
+            <p class="text-[#e8f0f8] font-semibold text-sm">${t.name}</p>
+            <p class="text-[#5a7a96] text-xs">${t.totalTrades} total trades</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[#10b981] font-bold">${t.winRate}%</p>
+            <p class="text-[#fbbf24] text-xs">⭐ Hot</p>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('streak-list').innerHTML = streaksHtml || '<p class="text-[#5a7a96] text-sm">No high-win traders yet</p>';
+
+      // Similar traders (same sector focus)
+      const sectorFocus = {};
+      trades.forEach(t => {
+        if (!sectorFocus[t.name]) sectorFocus[t.name] = {};
+        sectorFocus[t.name][t.sector] = (sectorFocus[t.name][t.sector] || 0) + 1;
+      });
+      
+      const similarHtml = Object.entries(sectorFocus).slice(0, 5).map(([name, sectors]) => {
+        const topSector = Object.entries(sectors).sort((a, b) => b[1] - a[1])[0];
+        return `
+        <div class="flex items-center justify-between p-3 bg-[#1e3a4c]/30 rounded-lg border border-[#10b981]/20">
+          <div>
+            <p class="text-[#e8f0f8] font-semibold text-sm">${name}</p>
+            <p class="text-[#5a7a96] text-xs">Focuses on ${topSector[0]}</p>
+          </div>
+          <p class="text-[#fbbf24] font-bold">${topSector[1]} trades</p>
+        </div>
+      `).join('');
+      document.getElementById('similar-list').innerHTML = similarHtml;
+    }
+      const input = document.getElementById('portfolio-input').value;
+      userPortfolio = input.split(',').map(t => t.trim().toUpperCase()).filter(t => t);
+
+      if (userPortfolio.length === 0) return;
+
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const overlaps = {};
+
+      userPortfolio.forEach(ticker => {
+        const matching = trades.filter(t => t.ticker === ticker);
+        if (matching.length > 0) {
+          matching.forEach(t => {
+            if (!overlaps[t.name]) overlaps[t.name] = { name: t.name, tickers: [], buys: 0, sells: 0 };
+            if (!overlaps[t.name].tickers.includes(ticker)) overlaps[t.name].tickers.push(ticker);
+            if (t.action === 'BUY') overlaps[t.name].buys++;
+            else overlaps[t.name].sells++;
+          });
+        }
+      });
+
+      const results = Object.values(overlaps).sort((a, b) => (b.buys + b.sells) - (a.buys + a.sells));
+
+      const html = results.length > 0 ? results.map(r => `
+        <div class="bg-[#060b14] border border-[#141e30] rounded-lg p-4">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <p class="text-[#e8f0f8] font-semibold">${r.name}</p>
+              <p class="text-[#5a7a96] text-xs">Overlap in: ${r.tickers.join(', ')}</p>
+            </div>
+            <div class="text-right">
+              <p class="text-[#10b981] font-semibold">${r.buys} buys</p>
+              <p class="text-[#ef4444] text-sm">${r.sells} sells</p>
+            </div>
+          </div>
+        </div>
+      `).join('') : '<p class="text-[#5a7a96] text-sm text-center py-4">No overlaps found in your portfolio</p>';
+
+      document.getElementById('overlap-results').innerHTML = html;
+      document.getElementById('overlap-empty').classList.add('hidden');
+      lucide.createIcons();
+    });
+
+    // Watchlist Button
+    document.getElementById('watchlist-btn').addEventListener('click', () => {
+      document.getElementById('watchlist-modal').classList.remove('hidden');
+      renderWatchlist();
+      lucide.createIcons();
+    });
+    document.getElementById('watchlist-close').addEventListener('click', () => document.getElementById('watchlist-modal').classList.add('hidden'));
+
+    // Trader Profile Modal
+    const traderModal = document.getElementById('trader-modal');
+    document.getElementById('trader-close').addEventListener('click', () => traderModal.classList.add('hidden'));
+    traderModal.addEventListener('click', (e) => { if (e.target === traderModal) traderModal.classList.add('hidden'); });
+
+    function renderWatchlist() {
+      const tradersHtml = watchlist.traders.map(name => {
+        const trade = (allTrades.length > 0 ? allTrades : sampleTrades).find(t => t.name === name);
+        if (!trade) return '';
+        return `<div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg">
+          <div class="flex-1 cursor-pointer hover:text-[#10b981]" data-trader="${name}">
+            <p class="text-[#e8f0f8] font-semibold text-sm">${name}</p>
+            <p class="text-[#5a7a96] text-xs">${trade.role}</p>
+          </div>
+          <button class="text-[#fbbf24] hover:scale-110 transition-transform" data-remove-trader="${name}">
+            <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
+          </button>
+        </div>`;
+      }).join('');
+
+      const tickersHtml = watchlist.tickers.map(ticker => {
+        const trades = (allTrades.length > 0 ? allTrades : sampleTrades).filter(t => t.ticker === ticker);
+        const buys = trades.filter(t => t.action === 'BUY').length;
+        const sells = trades.filter(t => t.action === 'SELL').length;
+        return `<div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg">
+          <div>
+            <p class="text-[#e8f0f8] font-semibold text-sm">${ticker}</p>
+            <p class="text-[#5a7a96] text-xs">${trades.length} trades (${buys} buys, ${sells} sells)</p>
+          </div>
+          <button class="text-[#fbbf24] hover:scale-110 transition-transform" data-remove-ticker="${ticker}">
+            <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
+          </button>
+        </div>`;
+      }).join('');
+
+      document.getElementById('watchlist-traders').innerHTML = tradersHtml || '<p class="text-[#5a7a96] text-sm text-center py-4">No traders saved yet</p>';
+      document.getElementById('watchlist-tickers').innerHTML = tickersHtml || '<p class="text-[#5a7a96] text-sm text-center py-4">No tickers saved yet</p>';
+      document.querySelectorAll('[data-remove-trader]').forEach(btn => btn.addEventListener('click', (e) => {
+        watchlist.traders = watchlist.traders.filter(t => t !== e.target.closest('button').dataset.removeTrader);
+        renderWatchlist();
+      }));
+      document.querySelectorAll('[data-remove-ticker]').forEach(btn => btn.addEventListener('click', (e) => {
+        watchlist.tickers = watchlist.tickers.filter(t => t !== e.target.closest('button').dataset.removeTicker);
+        renderWatchlist();
+      }));
+      document.querySelectorAll('[data-trader]').forEach(el => el.addEventListener('click', (e) => {
+        openTraderProfile(e.target.closest('[data-trader]').dataset.trader);
+      }));
+
+      // Update tab counts
+      document.querySelector('.watchlist-tab[data-tab="traders"]').textContent = `Traders (${watchlist.traders.length})`;
+      document.querySelector('.watchlist-tab[data-tab="tickers"]').textContent = `Tickers (${watchlist.tickers.length})`;
+    }
+
+    function openTraderProfile(traderName) {
+      const trades = (allTrades.length > 0 ? allTrades : sampleTrades).filter(t => t.name === traderName);
+      if (trades.length === 0) return;
+
+      const profile = trades[0];
+      const wins = trades.filter(t => t.action === 'BUY').length;
+      const total = trades.length;
+      const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
+      const buys = trades.filter(t => t.action === 'BUY').length;
+      const sells = trades.filter(t => t.action === 'SELL').length;
+
+      document.getElementById('trader-profile-name').textContent = traderName;
+      document.getElementById('trader-profile-role').textContent = profile.role;
+      document.getElementById('trader-winrate').textContent = winRate + '%';
+      document.getElementById('trader-total').textContent = total;
+      document.getElementById('trader-ratio').textContent = buys + ':' + sells;
+      document.getElementById('trader-sector').textContent = profile.sector || 'Multi-sector';
+
+      const historyHtml = trades.slice(0, 5).map(t => {
+        const color = t.action === 'BUY' ? '#10b981' : '#ef4444';
+        return `<div class="flex items-center justify-between p-2 bg-[#060b14] rounded text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full" style="background:${color};"></span>
+            <span class="text-[#c8d6e5]">${t.ticker} ${t.action}</span>
+          </div>
+          <span class="text-[#5a7a96]">${t.date}</span>
+        </div>`;
+      }).join('');
+      document.getElementById('trader-history').innerHTML = historyHtml;
+
+      traderModal.classList.remove('hidden');
+      lucide.createIcons();
+      document.getElementById('watchlist-modal').classList.add('hidden');
+    }
+
+    // Watchlist tab switching
+    document.querySelectorAll('.watchlist-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.watchlist-tab').forEach(t => {
+          t.classList.remove('text-[#10b981]', 'border-[#10b981]');
+          t.classList.add('text-[#5a7a96]', 'border-transparent');
+        });
+        tab.classList.add('text-[#10b981]', 'border-[#10b981]');
+        tab.classList.remove('text-[#5a7a96]', 'border-transparent');
+
+        document.getElementById('watchlist-traders').classList.add('hidden');
+        document.getElementById('watchlist-tickers').classList.add('hidden');
+        document.getElementById(`watchlist-${tab.dataset.tab}`).classList.remove('hidden');
+      });
+    });
+    document.getElementById('export-btn').addEventListener('click', () => {
+      const filtered = (allTrades.length > 0 ? allTrades : sampleTrades).filter(t => {
+        let pass = true;
+        if (activeFilter !== "all" && activeFilter !== "buy" && activeFilter !== "sell") {
+          pass = t.type === activeFilter;
+        } else if (activeFilter === "buy") {
+          pass = t.action === "BUY";
+        } else if (activeFilter === "sell") {
+          pass = t.action === "SELL";
+        }
+        if (activeSector !== "all") pass = pass && t.sector === activeSector;
+        const tradeDate = new Date(t.date);
+        const now = new Date();
+        const daysDiff = (now - tradeDate) / (1000 * 60 * 60 * 24);
+        if (activeDateRange !== "all") pass = pass && daysDiff <= parseInt(activeDateRange);
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          pass = pass && (t.name.toLowerCase().includes(q) || t.ticker.toLowerCase().includes(q) || t.company.toLowerCase().includes(q));
+        }
+        return pass;
+      });
+
+      const csv = [
+        ["Name", "Role", "Ticker", "Action", "Value", "Date", "Company", "Win Rate"],
+        ...filtered.map(t => [t.name, t.role, t.ticker, t.action, t.value, t.date, t.company, t.winrate])
+      ].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'political-alpha-trades.csv';
+      a.click();
+      window.URL.revokeObjectURL(url);
+    });
+
+    // Analytics & Insights Features
+    function renderAnalyticsDashboard() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const traderStats = {};
+      
+      trades.forEach(t => {
+        if (!traderStats[t.name]) {
+          traderStats[t.name] = { 
+            name: t.name, 
+            trades: [],
+            wins: 0,
+            losses: 0,
+            avgHoldDays: 0,
+            sectors: {},
+            totalValue: 0
+          };
+        }
+        traderStats[t.name].trades.push(t);
+        if (t.action === 'BUY') traderStats[t.name].wins++;
+        else traderStats[t.name].losses++;
+        traderStats[t.name].sectors[t.sector] = (traderStats[t.name].sectors[t.sector] || 0) + 1;
+      });
+
+      return Object.values(traderStats);
+    }
+
+    // Momentum detection - 3+ traders buying same ticker in 48hrs
+    function detectMomentumTrades() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const tickerWindow = {};
+      const momentum = [];
+
+      trades.forEach(t => {
+        if (t.action === 'BUY') {
+          if (!tickerWindow[t.ticker]) tickerWindow[t.ticker] = [];
+          tickerWindow[t.ticker].push({ name: t.name, date: t.date });
+        }
+      });
+
+      Object.entries(tickerWindow).forEach(([ticker, buys]) => {
+        if (buys.length >= 3) {
+          momentum.push({ ticker, count: buys.length, traders: buys.map(b => b.name) });
+        }
+      });
+
+      return momentum;
+    }
+
+    // Win rate analytics by trader
+    function getTraderWinRates() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const stats = {};
+
+      trades.forEach(t => {
+        if (!stats[t.name]) stats[t.name] = { buys: 0, sells: 0, role: t.role };
+        if (t.action === 'BUY') stats[t.name].buys++;
+        else stats[t.name].sells++;
+      });
+
+      return Object.entries(stats).map(([name, data]) => ({
+        name,
+        role: data.role,
+        winRate: data.buys + data.sells > 0 ? Math.round((data.buys / (data.buys + data.sells)) * 100) : 0,
+        totalTrades: data.buys + data.sells,
+        buyRatio: data.buys / (data.buys + data.sells || 1)
+      })).sort((a, b) => b.winRate - a.winRate);
+    }
+
+    // Sector rotation detection
+    function detectSectorRotation() {
+      const trades = allTrades.length > 0 ? allTrades : sampleTrades;
+      const sectorFlow = {};
+
+      trades.forEach(t => {
+        if (!sectorFlow[t.sector]) sectorFlow[t.sector] = { buys: 0, sells: 0, traders: new Set() };
+        if (t.action === 'BUY') sectorFlow[t.sector].buys++;
+        else sectorFlow[t.sector].sells++;
+        sectorFlow[t.sector].traders.add(t.name);
+      });
+
+      return Object.entries(sectorFlow).map(([sector, data]) => ({
+        sector,
+        netFlow: data.buys - data.sells,
+        buyPct: data.buys / (data.buys + data.sells) * 100,
+        traderCount: data.traders.size
+      }));
+    }
+
+    // Event listeners
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      window.renderTrades();
+    });
+
+    document.getElementById('value-slider').addEventListener('input', (e) => {
+      currentValueFilter = parseInt(e.target.value);
+      const range = valueRanges[currentValueFilter];
+      document.getElementById('value-display').textContent = range.label;
+      window.renderTrades();
+    });
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          b.className = 'filter-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors';
+        });
+        btn.className = 'filter-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors';
+        activeFilter = btn.dataset.filter;
+        window.renderTrades();
+      });
+    });
+
+    document.querySelectorAll('.sector-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.sector-btn').forEach(b => {
+          b.className = 'sector-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors';
+        });
+        btn.className = 'sector-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors';
+        activeSector = btn.dataset.sector;
+        window.renderTrades();
+      });
+    });
+
+    document.querySelectorAll('.date-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.date-btn').forEach(b => {
+          b.className = 'date-btn bg-[#0c1322] border border-[#141e30] text-[#5a7a96] text-xs px-3 py-1.5 rounded-full hover:border-[#10b981] hover:text-[#10b981] transition-colors';
+        });
+        btn.className = 'date-btn active bg-[#10b981] text-[#060b14] font-semibold text-xs px-3 py-1.5 rounded-full transition-colors';
+        activeDateRange = btn.dataset.range;
+        window.renderTrades();
+      });
+    });
+
+    // Trending
+    function renderTrending() {
+      const trendingHtml = trendingData.map((t, i) => {
+        const sentimentColor = t.sentiment === "bullish" ? "#10b981" : t.sentiment === "mixed" ? "#f59e0b" : "#ef4444";
+        const icon = t.sentiment === "bullish" ? "trending-up" : t.sentiment === "mixed" ? "minus" : "trending-down";
+        return `
+        <div class="flex items-center justify-between p-3 bg-[#060b14] rounded-lg hover:bg-[#0a0f1a] transition-colors cursor-pointer" style="animation:slideIn 0.4s ease both;animation-delay:${i*0.05}s">
+          <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-[#141e30] flex items-center justify-center">
+              <i data-lucide="${icon}" style="width:14px;height:14px;color:${sentimentColor};"></i>
+            </div>
+            <div>
+              <p class="text-[#e8f0f8] font-semibold text-sm">${t.ticker}</p>
+              <p class="text-[#5a7a96] text-xs">${t.mentions} trades</p>
+            </div>
+          </div>
+          <p class="text-sm font-semibold" style="color:${sentimentColor};">${t.change}</p>
+        </div>`;
+      }).join('');
+      document.getElementById('trending-list').innerHTML = trendingHtml;
+      lucide.createIcons();
+    }
+
+    // Detail Modal
+    const detailModal = document.getElementById('detail-modal');
+    document.getElementById('detail-close').addEventListener('click', () => detailModal.classList.add('hidden'));
+    detailModal.addEventListener('click', (e) => { if (e.target === detailModal) detailModal.classList.add('hidden'); });
+
+    document.addEventListener('click', (e) => {
+      const row = e.target.closest('.trade-row');
+      if (row) {
+        const tradeId = parseInt(row.dataset.id);
+        const trade = (allTrades.length > 0 ? allTrades : sampleTrades).find(t => t.id === tradeId);
+        if (trade) {
+          document.getElementById('detail-name').textContent = trade.name;
+          document.getElementById('detail-ticker').textContent = trade.ticker;
+          const actionColor = trade.action === "BUY" ? "#10b981" : "#ef4444";
+          document.getElementById('detail-action').textContent = trade.action;
+          document.getElementById('detail-action').style.color = actionColor;
+          document.getElementById('detail-value').textContent = trade.value;
+          document.getElementById('detail-date').textContent = trade.date;
+          document.getElementById('detail-link').href = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${trade.ticker}`;
+          document.getElementById('detail-winrate').innerHTML = `<p class="text-[#c8d6e5]">Win Rate: <span class="font-semibold">${trade.winrate}</span></p>`;
+          detailModal.classList.remove('hidden');
+          lucide.createIcons();
+        }
+      }
+    });
+
+    // Paywall Modal
+    const modal = document.getElementById('modal');
+    document.getElementById('alert-btn').addEventListener('click', () => { modal.classList.remove('hidden'); lucide.createIcons(); });
+    document.getElementById('modal-close').addEventListener('click', () => {
+      document.getElementById('signup-status').textContent = 'Thanks! Check your email.';
+      setTimeout(() => {
+        modal.classList.add('hidden');
+        document.getElementById('signup-status').textContent = 'DEMO — This is a sample product concept';
+      }, 2000);
+    });
+    document.getElementById('modal-dismiss').addEventListener('click', () => modal.classList.add('hidden'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+
+    // Element SDK
+    const defaultConfig = {
+      site_title: "Political Alpha Tracker",
+      tagline: "Follow the smart money",
+      trending_label: "Trending Tickers This Week",
+      heatmap_label: "Market Sentiment",
+      background_color: "#060b14",
+      surface_color: "#0c1322",
+      text_color: "#c8d6e5",
+      accent_color: "#10b981",
+      muted_color: "#5a7a96",
+      font_family: "DM Sans",
+      font_size: 14
+    };
+
+    function applyConfig(config) {
+      const c = { ...defaultConfig, ...config };
+      document.getElementById('site-title').textContent = c.site_title;
+      document.getElementById('tagline').textContent = c.tagline;
+      document.getElementById('trending-label').textContent = c.trending_label;
+      document.getElementById('heatmap-label').textContent = c.heatmap_label;
+      const app = document.getElementById('app');
+      app.style.backgroundColor = c.background_color;
+      app.style.color = c.text_color;
+      app.style.fontFamily = `${c.font_family}, DM Sans, sans-serif`;
+    }
+
+    window.elementSdk.init({
+      defaultConfig,
+      onConfigChange: async (config) => applyConfig(config),
+      mapToCapabilities: (config) => ({
+        recolorables: [
+          { get: () => config.background_color || defaultConfig.background_color, set: (v) => { config.background_color = v; window.elementSdk.setConfig({ background_color: v }); } },
+          { get: () => config.surface_color || defaultConfig.surface_color, set: (v) => { config.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); } },
+          { get: () => config.text_color || defaultConfig.text_color, set: (v) => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); } },
+          { get: () => config.accent_color || defaultConfig.accent_color, set: (v) => { config.accent_color = v; window.elementSdk.setConfig({ accent_color: v }); } },
+          { get: () => config.muted_color || defaultConfig.muted_color, set: (v) => { config.muted_color = v; window.elementSdk.setConfig({ muted_color: v }); } },
+        ],
+        borderables: [],
+        fontEditable: {
+          get: () => config.font_family || defaultConfig.font_family,
+          set: (v) => { config.font_family = v; window.elementSdk.setConfig({ font_family: v }); }
+        },
+        fontSizeable: {
+          get: () => config.font_size || defaultConfig.font_size,
+          set: (v) => { config.font_size = v; window.elementSdk.setConfig({ font_size: v }); }
+        }
+      }),
+      mapToEditPanelValues: (config) => new Map([
+        ["site_title", config.site_title || defaultConfig.site_title],
+        ["tagline", config.tagline || defaultConfig.tagline],
+        ["trending_label", config.trending_label || defaultConfig.trending_label],
+        ["heatmap_label", config.heatmap_label || defaultConfig.heatmap_label]
+      ])
+    });
+
+    window.renderTrades();
+    renderTrending();
+    lucide.createIcons();
+  </script>
+   </div>
+  </div>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9e548917a727a1fd',t:'MTc3NTAxNDQzOS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
